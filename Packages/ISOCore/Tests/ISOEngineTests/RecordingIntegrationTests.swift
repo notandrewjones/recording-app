@@ -475,6 +475,35 @@ import Testing
         #expect(stats.silentSamples <= 801, "\(stats.description)")
     }
 
+    /// The 2026-11-29 failure, end to end: the card was opened with 16 channels and the recording set to 2,
+    /// and the file held a screech. The synthetic card's 1 kHz tone, on every channel, must come out whole on
+    /// both: the same on each, crossing zero twice a cycle, at full level.
+    @Test func twoChannelsFromASixteenChannelCardAreTheProgramAudio() throws {
+        let harness = try Harness(environment: environment, settings: Self.quickStallSettings(), source: SyntheticSource(audioChannels: 16))
+        harness.record(frames: 300)
+        let segment = try #require(harness.segments.first)
+        let path = harness.session.layout.absolutePath(segment.finalFile)
+        let videoSeconds = Double(segment.frames) * 1001 / 60000
+        #expect(abs(try audioSeconds(path) - videoSeconds) < 1.0 / 59.94)
+
+        let raw = harness.root + "/audio.raw"
+        _ = try ProcessRunner.run(environment.ffmpegPath, ["-v", "error", "-y", "-i", path, "-map", "0:a", "-f", "s32le", "-c:a", "pcm_s32le", raw])
+        let data = try #require(FileManager.default.contents(atPath: raw))
+        let interleaved = data.withUnsafeBytes { Array($0.bindMemory(to: Int32.self)) }
+        let frames = interleaved.count / 2
+        // Skip the edges, where a stop can fall mid-packet.
+        let body = (frames / 10)..<(frames * 9 / 10)
+        let left = body.map { interleaved[$0 * 2] }
+        let right = body.map { interleaved[$0 * 2 + 1] }
+        #expect(left == right, "both channels carry the same tone")
+        var crossings = 0
+        for i in 1..<left.count where (left[i - 1] < 0) != (left[i] < 0) { crossings += 1 }
+        let expected = Double(left.count) / 24
+        #expect(abs(Double(crossings) - expected) < expected * 0.02, "\(crossings) zero crossings, \(Int(expected)) for 1 kHz")
+        let peak = left.map { abs(Int64($0)) }.max() ?? 0
+        #expect(peak > 190_000_000 && peak <= 200_000_000, "peak \(peak)")
+    }
+
     /// Audio the card delivers without a picture keeps its place under the repeated frame that stands in for
     /// the picture, so the file stays in sync.
     @Test func audioWithoutAPictureKeepsItsPlace() throws {

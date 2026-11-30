@@ -148,21 +148,21 @@ import Testing
         let audioTime = audioFrame.map { Int64($0) * ticksPerFrame } ?? streamTime
         if let audio {
             audio.withUnsafeBytes {
-                timeline.frameArrived(timelineFrame: frame, streamTime: streamTime, streamTimeScale: scale, audio: $0.baseAddress, sampleFrames: audio.count, audioStreamTime: audioTime)
+                timeline.frameArrived(timelineFrame: frame, streamTime: streamTime, streamTimeScale: scale, audio: $0.baseAddress, sourceChannels: 1, sampleFrames: audio.count, audioStreamTime: audioTime)
             }
         } else {
-            timeline.frameArrived(timelineFrame: frame, streamTime: streamTime, streamTimeScale: scale, audio: nil, sampleFrames: 0, audioStreamTime: nil)
+            timeline.frameArrived(timelineFrame: frame, streamTime: streamTime, streamTimeScale: scale, audio: nil, sourceChannels: 1, sampleFrames: 0, audioStreamTime: nil)
         }
     }
 
-    /// Reads until the reader would have to wait.
-    func readAvailable(_ reader: AudioTimeline.Reader) -> [Int32] {
+    /// Reads until the reader would have to wait, as interleaved values, `channels` to a sample.
+    func readAvailable(_ reader: AudioTimeline.Reader, channels: Int = 1) -> [Int32] {
         var output: [Int32] = []
-        var chunk = [Int32](repeating: -1, count: 4096)
+        var chunk = [Int32](repeating: -1, count: 4096 * channels)
         while true {
             let result = chunk.withUnsafeMutableBytes { reader.read(into: $0.baseAddress!, maxSamples: 4096, timeout: 0) }
             guard case .samples(let count) = result else { return output }
-            output += chunk[0..<count]
+            output += chunk[0..<(count * channels)]
         }
     }
 
@@ -187,6 +187,44 @@ import Testing
         let output = readAvailable(reader)
         #expect(output == packet(frames: 0...9))
         #expect(!timeline.currentStats.hasIrregularities)
+    }
+
+    /// The 2026-11-29 failure: the card was opened with 16 channels and the recording kept 2. Packets were
+    /// read as if they had 2 channels, so each kept its first eighth, all 16 channels of it, as a screech.
+    /// Only the first channels of each sample are kept, and every sample is.
+    @Test func aCardWithMoreChannelsGivesItsFirstChannels() {
+        let cardChannels = 16
+        // A fraction of a second, so the frames below lap the buffer.
+        let timeline = AudioTimeline(channels: 2, frameRate: rate, capacitySeconds: 0.05, budget: MemoryLockBudget(limitBytes: 1 << 30))
+        let reader = timeline.makeReader(startingAtFrame: 0)
+        var sampleNumber: Int32 = 0
+        var expected: [Int32] = []
+        var output: [Int32] = []
+        for frame in UInt64(0)..<20 {
+            // Channel c of sample n holds n * 100 + c + 1, so a sample or channel out of place shows.
+            var card: [Int32] = []
+            for _ in 0..<samples(frame) {
+                for channel in 0..<cardChannels { card.append(sampleNumber * 100 + Int32(channel) + 1) }
+                expected += [sampleNumber * 100 + 1, sampleNumber * 100 + 2]
+                sampleNumber += 1
+            }
+            card.withUnsafeBytes {
+                if frame == 7 {
+                    timeline.audioArrived($0.baseAddress!, sourceChannels: cardChannels, sampleFrames: samples(frame), streamTime: Int64(frame) * ticksPerFrame, streamTimeScale: scale)
+                } else {
+                    timeline.frameArrived(timelineFrame: frame, streamTime: Int64(frame) * ticksPerFrame, streamTimeScale: scale, audio: $0.baseAddress, sourceChannels: cardChannels, sampleFrames: samples(frame), audioStreamTime: Int64(frame) * ticksPerFrame)
+                }
+            }
+            if frame == 7 {
+                timeline.frameArrived(timelineFrame: frame, streamTime: Int64(frame) * ticksPerFrame, streamTimeScale: scale, audio: nil, sourceChannels: cardChannels, sampleFrames: 0, audioStreamTime: nil)
+            }
+            output += readAvailable(reader, channels: 2)
+        }
+        reader.finish(atFrame: 20)
+        output += readAvailable(reader, channels: 2)
+        #expect(output.count == expected.count)
+        #expect(output == expected)
+        #expect(timeline.currentStats.lateSamples == 0)
     }
 
     /// The 2026-11-22 failure: frames with no audio left ffmpeg short of it. Time moves on regardless, and
@@ -261,7 +299,7 @@ import Testing
             if frame == 4 {
                 let audio = packet(frames: 4...4)
                 audio.withUnsafeBytes {
-                    timeline.audioArrived($0.baseAddress!, sampleFrames: audio.count, streamTime: 4 * ticksPerFrame, streamTimeScale: scale)
+                    timeline.audioArrived($0.baseAddress!, sourceChannels: 1, sampleFrames: audio.count, streamTime: 4 * ticksPerFrame, streamTimeScale: scale)
                 }
             } else {
                 arrive(timeline, frame: frame, audio: packet(frames: frame...frame))
@@ -381,7 +419,7 @@ import Testing
         _ = readAvailable(reader)
         let late = packet(frames: 2...2)
         late.withUnsafeBytes {
-            timeline.audioArrived($0.baseAddress!, sampleFrames: late.count, streamTime: 2 * ticksPerFrame, streamTimeScale: scale)
+            timeline.audioArrived($0.baseAddress!, sourceChannels: 1, sampleFrames: late.count, streamTime: 2 * ticksPerFrame, streamTimeScale: scale)
         }
         #expect(timeline.currentStats.lateSamples == Int64(late.count))
     }
@@ -393,7 +431,7 @@ import Testing
         for frame in UInt64(0)..<10 {
             let audio = packet(frames: frame...frame)
             audio.withUnsafeBytes {
-                timeline.frameArrived(timelineFrame: frame, streamTime: Int64(frame) * ticksPerFrame, streamTimeScale: scale, audio: $0.baseAddress, sampleFrames: audio.count, audioStreamTime: Int64(frame) * ticksPerFrame - 1000)
+                timeline.frameArrived(timelineFrame: frame, streamTime: Int64(frame) * ticksPerFrame, streamTimeScale: scale, audio: $0.baseAddress, sourceChannels: 1, sampleFrames: audio.count, audioStreamTime: Int64(frame) * ticksPerFrame - 1000)
             }
         }
         reader.finish(atFrame: 10)

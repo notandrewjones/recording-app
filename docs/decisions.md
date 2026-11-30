@@ -448,3 +448,21 @@ the finished `.mov` straight after.
 The folder is removed once its last segment is finalized. A segment that cannot be finalized is moved up into
 `<input>/`, and `session.json` follows it, because that working file is the only copy and must not be hidden.
 Sessions recorded before this change keep their stored paths and still finalize and export as they did.
+
+## The card's channel count travels with its audio
+
+The 2026-11-29 service recorded clean video, but the audio of both files was a screech. The card is always
+opened with the most channels it supports, 16 on the DeckLink, so that the output setting can change without
+restarting capture. The recording was set to 2 channels. Nothing between the two picked channels. The audio
+buffer read each packet as 2-channel samples, 8 bytes each, when the card had sent 64. So each packet kept
+its first eighth, all 16 channels of it, written as stereo. The rest was never written, and the audio cannot
+be recovered. Its fingerprint: the raw `in24` bytes repeat every 48 bytes, at about -9 dBFS RMS, with
+constant full-scale peaks. It had been there since the output setting was added on 2026-10-31. The tests
+missed it because the synthetic source always had as many channels as the recording.
+
+- Every packet now says how many channels it holds: `IngestFrame.audioChannels` and `IngestAudio.channels`,
+  both required, so a new source cannot leave them out. `AudioTimeline` keeps the first `channels` of each
+  sample, and copies whole packets in one go when the two counts match.
+- The card stays open at 16 channels. Choosing 2, 8 or 16 for the recording is just which channels are kept.
+- `aCardWithMoreChannelsGivesItsFirstChannels` and `twoChannelsFromASixteenChannelCardAreTheProgramAudio`
+  both fail when the old copy is put back.

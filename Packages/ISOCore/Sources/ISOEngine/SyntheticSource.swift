@@ -153,6 +153,7 @@ public final class SyntheticSource: @unchecked Sendable {
                 if audioChannels > 0 {
                     onAudio?(IngestAudio(
                         audio: UnsafeRawPointer(audio),
+                        channels: audioChannels,
                         sampleFrames: packetSamples,
                         streamTime: packetTime,
                         streamTimeScale: Self.streamTimeScale,
@@ -168,6 +169,7 @@ public final class SyntheticSource: @unchecked Sendable {
                     format: format,
                     video: video,
                     audio: frameAudio ? UnsafeRawPointer(audio) : nil,
+                    audioChannels: audioChannels,
                     audioSampleFrames: frameAudio ? packetSamples : 0,
                     hostTimeNanos: DispatchTime.now().uptimeNanoseconds,
                     streamTime: streamTicks,

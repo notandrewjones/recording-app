@@ -144,9 +144,11 @@ final class DeckLinkCaptureSource: CaptureSource {
         // Written by the format handler on the capture thread, which is also the only reader.
         var format = VideoFormat.hd1080p5994
         device.captureTenBit = pixelLayout == .v210
+        // The card interleaves this many channels in every packet, whatever the recording keeps.
+        let cardChannels = audioChannels
         do {
             try device.start(
-                withAudioChannels: Int32(audioChannels),
+                withAudioChannels: Int32(cardChannels),
                 frameHandler: { info, video, audio in
                     let frame = info.pointee
                     var current = format
@@ -163,6 +165,7 @@ final class DeckLinkCaptureSource: CaptureSource {
                         format: current,
                         video: video,
                         audio: audio,
+                        audioChannels: cardChannels,
                         audioSampleFrames: Int(frame.audioSampleFrames),
                         hostTimeNanos: frame.hostTimeNanos,
                         streamTime: frame.streamTime,
@@ -173,7 +176,7 @@ final class DeckLinkCaptureSource: CaptureSource {
                     ))
                 },
                 audioHandler: { sampleFrames, packetTime, timeScale, hostTime, audio in
-                    sink.send(IngestAudio(audio: audio, sampleFrames: Int(sampleFrames), streamTime: packetTime, streamTimeScale: timeScale, hostTimeNanos: hostTime))
+                    sink.send(IngestAudio(audio: audio, channels: cardChannels, sampleFrames: Int(sampleFrames), streamTime: packetTime, streamTimeScale: timeScale, hostTimeNanos: hostTime))
                 },
                 formatHandler: { dlFormat in
                     format = VideoFormat(dlFormat)

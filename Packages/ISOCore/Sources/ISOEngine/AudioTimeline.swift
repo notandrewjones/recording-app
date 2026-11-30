@@ -156,7 +156,9 @@ public final class AudioTimeline: @unchecked Sendable {
 
     /// A video frame took a place on the timeline, with or without audio. Call it for every frame given a
     /// timeline number, kept or dropped, so time moves on even when the card sends no audio.
-    public func frameArrived(timelineFrame frame: UInt64, streamTime: Int64, streamTimeScale: Int64, audio: UnsafeRawPointer?, sampleFrames: Int, audioStreamTime: Int64?) {
+    /// - Parameter sourceChannels: how many channels each sample in `audio` holds, which is what the card was
+    ///   opened with. It can be more than the timeline records: the first `channels` are kept.
+    public func frameArrived(timelineFrame frame: UInt64, streamTime: Int64, streamTimeScale: Int64, audio: UnsafeRawPointer?, sourceChannels: Int, sampleFrames: Int, audioStreamTime: Int64?) {
         condition.lock()
         anchor = (frame, streamTime)
         if let audio, sampleFrames > 0 {
@@ -173,7 +175,7 @@ public final class AudioTimeline: @unchecked Sendable {
                 }
             }
             if ticks != 0 { stats.offsetPackets += 1 }
-            store(at: position(ofFrame: frame, plusTicks: ticks, scale: streamTimeScale), audio, Int64(sampleFrames))
+            store(at: position(ofFrame: frame, plusTicks: ticks, scale: streamTimeScale), Source(audio, channels: sourceChannels), Int64(sampleFrames))
         } else {
             stats.framesWithoutAudio += 1
         }
@@ -183,7 +185,8 @@ public final class AudioTimeline: @unchecked Sendable {
     }
 
     /// Audio the card delivered without a picture, placed by its time against the newest frame.
-    public func audioArrived(_ audio: UnsafeRawPointer, sampleFrames: Int, streamTime: Int64, streamTimeScale: Int64) {
+    /// `sourceChannels` is as for `frameArrived`.
+    public func audioArrived(_ audio: UnsafeRawPointer, sourceChannels: Int, sampleFrames: Int, streamTime: Int64, streamTimeScale: Int64) {
         guard sampleFrames > 0 else { return }
         condition.lock()
         defer {
@@ -204,7 +207,24 @@ public final class AudioTimeline: @unchecked Sendable {
             stats.lateSamples += Int64(sampleFrames)
             return
         }
-        store(at: position(ofFrame: anchor.frame, plusTicks: ticks, scale: streamTimeScale), audio, Int64(sampleFrames))
+        store(at: position(ofFrame: anchor.frame, plusTicks: ticks, scale: streamTimeScale), Source(audio, channels: sourceChannels), Int64(sampleFrames))
+    }
+
+    /// Samples as the card delivered them: 32-bit, interleaved, `channels` to a sample.
+    private struct Source {
+        var pointer: UnsafeRawPointer
+        var channels: Int
+        var bytesPerSample: Int { channels * 4 }
+
+        init(_ pointer: UnsafeRawPointer, channels: Int) {
+            precondition(channels > 0, "Audio needs at least one channel")
+            self.pointer = pointer
+            self.channels = channels
+        }
+
+        func advanced(bySamples count: Int64) -> Source {
+            Source(pointer.advanced(by: Int(count) * bytesPerSample), channels: channels)
+        }
     }
 
     /// Where audio timed `ticks` after a frame belongs. Worked out from the frame's exact place in samples,
@@ -224,7 +244,7 @@ public final class AudioTimeline: @unchecked Sendable {
 
     /// Puts samples where they belong on the timeline, `start`, or straight after the last packet if that is
     /// within `snapSamples`. The caller holds the lock.
-    private func store(at belongs: Int64, _ source: UnsafeRawPointer, _ count: Int64) {
+    private func store(at belongs: Int64, _ source: Source, _ count: Int64) {
         stats.packets += 1
         var start = belongs
         if abs(belongs - head) <= snapSamples {
@@ -242,7 +262,7 @@ public final class AudioTimeline: @unchecked Sendable {
             let skip = min(remaining, floor - start)
             stats.lateSamples += skip
             start += skip
-            source = source.advanced(by: Int(skip) * bytesPerSample)
+            source = source.advanced(bySamples: skip)
             remaining -= skip
         }
         guard remaining > 0 else { return }
@@ -251,7 +271,7 @@ public final class AudioTimeline: @unchecked Sendable {
             let skip = remaining - capacitySamples
             stats.overrunSamples += skip
             start += skip
-            source = source.advanced(by: Int(skip) * bytesPerSample)
+            source = source.advanced(bySamples: skip)
             remaining -= skip
         }
 
@@ -267,7 +287,9 @@ public final class AudioTimeline: @unchecked Sendable {
     }
 
     /// Copies `source` into the buffer at timeline positions `start..<end`, or zeroes them when it is nil.
-    private func fill(from start: Int64, to end: Int64, with source: UnsafeRawPointer?) {
+    /// A source with more channels than the timeline gives its first `channels`. One with fewer leaves the
+    /// rest silent.
+    private func fill(from start: Int64, to end: Int64, with source: Source?) {
         var position = start
         var source = source
         while position < end {
@@ -276,8 +298,17 @@ public final class AudioTimeline: @unchecked Sendable {
             let destination = buffer.pointer.advanced(by: Int(index) * bytesPerSample)
             let bytes = Int(count) * bytesPerSample
             if let current = source {
-                destination.copyMemory(from: current, byteCount: bytes)
-                source = current.advanced(by: bytes)
+                if current.channels == channels {
+                    destination.copyMemory(from: current.pointer, byteCount: bytes)
+                } else {
+                    let kept = min(current.channels, channels) * 4
+                    for sample in 0..<Int(count) {
+                        let to = destination.advanced(by: sample * bytesPerSample)
+                        to.copyMemory(from: current.pointer.advanced(by: sample * current.bytesPerSample), byteCount: kept)
+                        if kept < bytesPerSample { memset(to.advanced(by: kept), 0, bytesPerSample - kept) }
+                    }
+                }
+                source = current.advanced(bySamples: count)
             } else {
                 memset(destination, 0, bytes)
             }

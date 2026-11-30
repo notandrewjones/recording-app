@@ -7,6 +7,8 @@ public struct IngestFrame {
     public var format: VideoFormat
     public var video: UnsafeRawPointer
     public var audio: UnsafeRawPointer?
+    /// Channels in each sample of `audio`: what the card was opened with, which can be more than is recorded.
+    public var audioChannels: Int
     public var audioSampleFrames: Int
     public var hostTimeNanos: UInt64
     public var streamTime: Int64
@@ -18,10 +20,11 @@ public struct IngestFrame {
     /// and the audio is taken to start with the frame.
     public var audioStreamTime: Int64?
 
-    public init(format: VideoFormat, video: UnsafeRawPointer, audio: UnsafeRawPointer?, audioSampleFrames: Int, hostTimeNanos: UInt64, streamTime: Int64, streamTimeScale: Int64, timecode: Timecode?, hasSignal: Bool, audioStreamTime: Int64? = nil) {
+    public init(format: VideoFormat, video: UnsafeRawPointer, audio: UnsafeRawPointer?, audioChannels: Int, audioSampleFrames: Int, hostTimeNanos: UInt64, streamTime: Int64, streamTimeScale: Int64, timecode: Timecode?, hasSignal: Bool, audioStreamTime: Int64? = nil) {
         self.format = format
         self.video = video
         self.audio = audio
+        self.audioChannels = audioChannels
         self.audioSampleFrames = audioSampleFrames
         self.hostTimeNanos = hostTimeNanos
         self.streamTime = streamTime
@@ -35,14 +38,17 @@ public struct IngestFrame {
 /// Audio the card delivered without a picture. DeckLink does this when it has no buffer free for the frame.
 public struct IngestAudio {
     public var audio: UnsafeRawPointer
+    /// Channels in each sample of `audio`, as for `IngestFrame.audioChannels`.
+    public var channels: Int
     public var sampleFrames: Int
     /// When the first sample was captured, on the video stream clock.
     public var streamTime: Int64
     public var streamTimeScale: Int64
     public var hostTimeNanos: UInt64
 
-    public init(audio: UnsafeRawPointer, sampleFrames: Int, streamTime: Int64, streamTimeScale: Int64, hostTimeNanos: UInt64) {
+    public init(audio: UnsafeRawPointer, channels: Int, sampleFrames: Int, streamTime: Int64, streamTimeScale: Int64, hostTimeNanos: UInt64) {
         self.audio = audio
+        self.channels = channels
         self.sampleFrames = sampleFrames
         self.streamTime = streamTime
         self.streamTimeScale = streamTimeScale
@@ -274,6 +280,7 @@ public final class InputRecorder: @unchecked Sendable {
             streamTime: frame.streamTime,
             streamTimeScale: frame.streamTimeScale,
             audio: frame.audio,
+            sourceChannels: frame.audioChannels,
             sampleFrames: frame.audioSampleFrames,
             audioStreamTime: frame.audioStreamTime
         )
@@ -282,7 +289,7 @@ public final class InputRecorder: @unchecked Sendable {
     /// Audio that arrived without a picture. It goes on the timeline by its own time.
     public func ingestAudio(_ packet: IngestAudio) {
         let timeline = lock.withLock { lastSignal == true ? audioTimeline : nil }
-        timeline?.audioArrived(packet.audio, sampleFrames: packet.sampleFrames, streamTime: packet.streamTime, streamTimeScale: packet.streamTimeScale)
+        timeline?.audioArrived(packet.audio, sourceChannels: packet.channels, sampleFrames: packet.sampleFrames, streamTime: packet.streamTime, streamTimeScale: packet.streamTimeScale)
     }
 
     // MARK: Control
