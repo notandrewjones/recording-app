@@ -3,6 +3,16 @@
     <channel>
         <title>ISORecorder</title>
         <item>
+            <title>0.6.0-rc7</title>
+            <pubDate>Mon, 30 Nov 2026 21:04:51 +0000</pubDate>
+            <link>https://github.com/notandrewjones/recording-app/releases/tag/v0.6.0-rc7</link>
+            <sparkle:version>15</sparkle:version>
+            <sparkle:shortVersionString>0.6.0-rc7</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/notandrewjones/recording-app/releases/download/v0.6.0-rc7/ISORecorder.dmg" length="2433427" type="application/octet-stream" sparkle:edSignature="M83AdEOH0wRvZxHpq/XKmFy833eFg6hsBCMNP8rlY5xLmZRDbCWn0Ub9ZXOYsLhL27wKhO2tJ12u1ykz9Y0ODg=="/>
+        </item>
+        <item>
             <title>0.6.0-rc6</title>
             <pubDate>Tue, 24 Nov 2026 16:51:50 +0000</pubDate>
             <link>https://github.com/notandrewjones/recording-app/releases/tag/v0.6.0-rc6</link>
@@ -21,16 +31,6 @@
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/notandrewjones/recording-app/releases/download/v0.6.0-rc4/ISORecorder.dmg" length="2411959" type="application/octet-stream" sparkle:edSignature="Rx/7DEm0gdM6QB9AoroJNMkkzlH17ylmVwSRSmTtsuwcfOx4UUmG3zJUXVedNRFVPfPfdDGJiEErY8N+JevHCQ=="/>
-        </item>
-        <item>
-            <title>0.6.0-rc3</title>
-            <pubDate>Sun, 22 Nov 2026 13:31:46 +0000</pubDate>
-            <link>https://github.com/notandrewjones/recording-app/releases/tag/v0.6.0-rc3</link>
-            <sparkle:version>11</sparkle:version>
-            <sparkle:shortVersionString>0.6.0-rc3</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/notandrewjones/recording-app/releases/download/v0.6.0-rc3/ISORecorder.dmg" length="2409752" type="application/octet-stream" sparkle:edSignature="3MUUwbGnschhs5G8keV2XLO9kLUMavJronHuoO02PTlBlSWPlE8KtmzzTjuEid0mW7DiHX93wihJteAMocmaCQ=="/>
         </item>
     </channel>
 </rss>
