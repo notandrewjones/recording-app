@@ -637,6 +637,7 @@ public final class InputRecorder: @unchecked Sendable {
         defer { group.leave() }
         closedFrames += outcome.framesWritten
         closedRepeats += outcome.repeatedFrames
+        if let transport = outcome.transport { log("transport", detail: "segment \(number): \(transport)") }
 
         let wasCurrent = current === recorder
         if wasCurrent { current = nil }

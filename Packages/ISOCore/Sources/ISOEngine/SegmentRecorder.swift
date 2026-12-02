@@ -39,6 +39,8 @@ final class SegmentRecorder: @unchecked Sendable {
         var drained: Bool
         /// Host time of the last frame written, used to measure the gap to the next segment.
         var lastHostNanos: UInt64 = 0
+        /// How the sockets to ffmpeg behaved, in one line for the session file. Nil when ffmpeg never connected.
+        var transport: String?
     }
 
     let configuration: Configuration
@@ -57,6 +59,8 @@ final class SegmentRecorder: @unchecked Sendable {
     private var repeatedFrames = 0
     private var lastHostNanos: UInt64 = 0
     private var audioReader: AudioTimeline.Reader?
+    /// Set by the audio thread when it closes its socket.
+    private var audioBufferRetries = 0
 
     private var isAborted: Bool { lock.withLock { aborted } }
     private var usesEmbeddedTimecode: Bool { configuration.timecodeSource == .source }
@@ -166,7 +170,12 @@ final class SegmentRecorder: @unchecked Sendable {
         unlink(configuration.videoSocketPath)
         unlink(configuration.audioSocketPath)
         let totals = counters
-        onFinished?(Outcome(framesWritten: totals.frames, repeatedFrames: totals.repeated, exitCode: exitCode, neverStarted: false, drained: drained, lastHostNanos: lock.withLock { lastHostNanos }))
+        var transport: String?
+        if videoSocket.didConnect {
+            let audioRetries = lock.withLock { self.audioBufferRetries }
+            transport = "video \(videoSocket.bufferRetries) and audio \(audioRetries) writes retried for want of kernel buffers; send low-water \(videoSocket.lowWaterBytes) bytes for \(UnixSocketWriter.chunkBytes)-byte writes"
+        }
+        onFinished?(Outcome(framesWritten: totals.frames, repeatedFrames: totals.repeated, exitCode: exitCode, neverStarted: false, drained: drained, lastHostNanos: lock.withLock { lastHostNanos }, transport: transport))
     }
 
     private func waitForFirstFrame() -> FrameRing.Entry? {
@@ -283,7 +292,10 @@ final class SegmentRecorder: @unchecked Sendable {
         let keepTrying = { [self] in process.isRunning && !isAborted }
         let socket = UnixSocketWriter()
         guard socket.connect(path: configuration.audioSocketPath, shouldContinue: keepTrying) else { return }
-        defer { socket.close() }
+        defer {
+            lock.withLock { self.audioBufferRetries = socket.bufferRetries }
+            socket.close()
+        }
 
         let bytesPerSample = audio.channels * 4
         let chunkSamples = 1024
